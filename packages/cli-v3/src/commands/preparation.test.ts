@@ -46,14 +46,16 @@ describe("CLI Preparation Link Boundary Tests - Static Exports (Runtime Verifica
       expect(typeof bundleModule.bundleWorker).toBe("function");
     });
 
-    it("deploy command module imports buildWorker", async () => {
+    it("deploy command module exports deployCommand function", async () => {
       const deployModule = await import("./deploy.js");
       expect(deployModule.deployCommand).toBeDefined();
+      expect(typeof deployModule.deployCommand).toBe("function");
     });
 
-    it("trigger command module does not import buildWorker", async () => {
+    it("trigger command module exports triggerTask function", async () => {
       const triggerModule = await import("./trigger.js");
       expect(triggerModule.triggerTask).toBeDefined();
+      expect(typeof triggerModule.triggerTask).toBe("function");
     });
   });
 
@@ -64,9 +66,10 @@ describe("CLI Preparation Link Boundary Tests - Static Exports (Runtime Verifica
       expect(typeof entryPointsModule.createEntryPointManager).toBe("function");
     });
 
-    it("bundleWorker imports createEntryPointManager", async () => {
+    it("bundle module exports bundleWorker function", async () => {
       const bundleModule = await import("../build/bundle.js");
       expect(bundleModule.bundleWorker).toBeDefined();
+      expect(typeof bundleModule.bundleWorker).toBe("function");
     });
   });
 
@@ -80,9 +83,10 @@ describe("CLI Preparation Link Boundary Tests - Static Exports (Runtime Verifica
       );
     });
 
-    it("dev command uses bootstrapEnvVarsAndWatchConfig", async () => {
+    it("dev command module exports devCommand function", async () => {
       const devModule = await import("./dev.js");
       expect(devModule.devCommand).toBeDefined();
+      expect(typeof devModule.devCommand).toBe("function");
     });
   });
 
@@ -93,19 +97,22 @@ describe("CLI Preparation Link Boundary Tests - Static Exports (Runtime Verifica
       expect(typeof bootstrapModule.bootstrapLogin).toBe("function");
     });
 
-    it("trigger command uses bootstrapLogin", async () => {
+    it("trigger command module exports triggerTask function", async () => {
       const triggerModule = await import("./trigger.js");
       expect(triggerModule.triggerTask).toBeDefined();
+      expect(typeof triggerModule.triggerTask).toBe("function");
     });
 
-    it("deploy command uses bootstrapLogin", async () => {
+    it("deploy command module exports deployCommand function", async () => {
       const deployModule = await import("./deploy.js");
       expect(deployModule.deployCommand).toBeDefined();
+      expect(typeof deployModule.deployCommand).toBe("function");
     });
 
-    it("dev command uses login function", async () => {
+    it("dev command module exports devCommand function", async () => {
       const devModule = await import("./dev.js");
       expect(devModule.devCommand).toBeDefined();
+      expect(typeof devModule.devCommand).toBe("function");
     });
   });
 });
@@ -168,10 +175,11 @@ describe("CLI Preparation Link Boundary Tests - Dynamic Behavior (Mock Verificat
       expect(callArgs?.skipResolveLocalEnvVars).toBe(true);
     });
 
-    it("trigger command imports bootstrapEnvVarsAndConfig but not buildWorker", async () => {
+    it("trigger command module can be imported without errors", async () => {
       vi.resetModules();
       const triggerModule = await import("./trigger.js");
       expect(triggerModule.triggerTask).toBeDefined();
+      expect(typeof triggerModule.triggerTask).toBe("function");
     });
   });
 
