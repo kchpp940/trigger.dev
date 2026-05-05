@@ -1,4 +1,4 @@
-import { intro, outro } from "@clack/prompts";
+import { intro, log, outro } from "@clack/prompts";
 import { Command } from "commander";
 import { z } from "zod";
 import { CommonCommandOptions, handleTelemetry, wrapCommandAction } from "../cli/common.js";
@@ -9,11 +9,14 @@ import { loadConfig } from "../config.js";
 import { getProjectClient } from "../utilities/session.js";
 import { login } from "./login.js";
 import { chalkGrey, chalkLink, cliLink } from "../utilities/cliOutput.js";
+import { runPreflight } from "../preflight/index.js";
 
 const TriggerTaskOptions = CommonCommandOptions.extend({
   env: z.enum(["prod", "staging"]),
   config: z.string().optional(),
   projectRef: z.string().optional(),
+  preflightCheckOnly: z.boolean().default(false),
+  enforcePreflight: z.boolean().default(false),
 });
 
 type TriggerTaskOptions = z.infer<typeof TriggerTaskOptions>;
@@ -39,6 +42,14 @@ export function configureTriggerTaskCommand(program: Command) {
       "-p, --project-ref <project ref>",
       "The project ref. Required if there is no config file. This will override the project specified in the config file."
     )
+    .option(
+      "--preflight-check-only",
+      "Only run preflight checks and exit, without triggering the task"
+    )
+    .option(
+      "--enforce-preflight",
+      "Block execution if preflight checks find errors (advisory mode by default)"
+    )
     .action(async (path, options) => {
       await handleTelemetry(async () => {
         await triggerTaskCommand(path, options);
@@ -56,6 +67,28 @@ export async function triggerTaskCommand(taskName: string, options: unknown) {
 export async function triggerTask(taskName: string, options: TriggerTaskOptions) {
   if (!taskName) {
     throw new Error("You must provide a task name");
+  }
+
+  const projectPath = resolve(process.cwd(), ".");
+
+  log.step("Running preflight checks...");
+  
+  const preflightResult = await runPreflight({
+    cwd: projectPath,
+    configFile: options.config,
+    projectRef: options.projectRef,
+    checkOnly: options.preflightCheckOnly,
+    enforce: options.enforcePreflight,
+  });
+
+  if (options.preflightCheckOnly) {
+    process.exitCode = preflightResult.exitCode;
+    return;
+  }
+
+  if (preflightResult.shouldBlock) {
+    process.exitCode = preflightResult.exitCode;
+    return;
   }
 
   intro(`Triggering task ${taskName}`);
@@ -78,8 +111,6 @@ export async function triggerTask(taskName: string, options: TriggerTaskOptions)
       );
     }
   }
-
-  const projectPath = resolve(process.cwd(), ".");
 
   const resolvedConfig = await loadConfig({
     cwd: projectPath,
