@@ -27,7 +27,6 @@ import { installMcpServer } from "./install-mcp.js";
 import { tryCatch } from "@trigger.dev/core/utils";
 import { VERSION } from "@trigger.dev/core";
 import { initiateRulesInstallWizard } from "./install-rules.js";
-import { runPreflight } from "../preflight/index.js";
 
 const DevCommandOptions = CommonCommandOptions.extend({
   debugOtel: z.boolean().default(false),
@@ -46,8 +45,6 @@ const DevCommandOptions = CommonCommandOptions.extend({
   skipRulesInstall: z.boolean().default(false),
   rulesInstallManifestPath: z.string().optional(),
   rulesInstallBranch: z.string().optional(),
-  preflightCheckOnly: z.boolean().default(false),
-  enforcePreflight: z.boolean().default(false),
 });
 
 export type DevCommandOptions = z.infer<typeof DevCommandOptions>;
@@ -112,14 +109,6 @@ export function configureDevCommand(program: Command) {
           "Skip showing platform notifications"
         ).hideHelp()
       )
-      .option(
-        "--preflight-check-only",
-        "Only run preflight checks and exit, without starting the dev session"
-      )
-      .option(
-        "--enforce-preflight",
-        "Block execution if preflight checks find errors (advisory mode by default)"
-      )
   ).action(async (options) => {
     wrapCommandAction("dev", DevCommandOptions, options, async (opts) => {
       await devCommand(opts);
@@ -129,27 +118,6 @@ export function configureDevCommand(program: Command) {
 
 export async function devCommand(options: DevCommandOptions) {
   runtimeChecks();
-
-  log.step("Running preflight checks...");
-  
-  const preflightResult = await runPreflight({
-    cwd: process.cwd(),
-    envFile: options.envFile,
-    configFile: options.config,
-    projectRef: options.projectRef,
-    checkOnly: options.preflightCheckOnly,
-    enforce: options.enforcePreflight,
-  });
-
-  if (options.preflightCheckOnly) {
-    process.exitCode = preflightResult.exitCode;
-    return;
-  }
-
-  if (preflightResult.shouldBlock) {
-    process.exitCode = preflightResult.exitCode;
-    return;
-  }
 
   // Only show these install prompts if the user is in a terminal (not in a Coding Agent)
   if (process.stdout.isTTY) {

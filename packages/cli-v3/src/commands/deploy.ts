@@ -59,7 +59,6 @@ import { spinner } from "../utilities/windows.js";
 import { login } from "./login.js";
 import { archivePreviewBranch } from "./preview.js";
 import { updateTriggerPackages } from "./update.js";
-import { runPreflight } from "../preflight/index.js";
 
 const DeployCommandOptions = CommonCommandOptions.extend({
   dryRun: z.boolean().default(false),
@@ -88,8 +87,6 @@ const DeployCommandOptions = CommonCommandOptions.extend({
   cacheCompression: z.enum(["zstd", "gzip"]).default("zstd"),
   compressionLevel: z.number().optional(),
   forceCompression: z.boolean().default(true),
-  preflightCheckOnly: z.boolean().default(false),
-  enforcePreflight: z.boolean().default(false),
 });
 
 type DeployCommandOptions = z.infer<typeof DeployCommandOptions>;
@@ -241,14 +238,6 @@ export function configureDeployCommand(program: Command) {
         ).implies({ nativeBuildServer: true })
       )
       .addOption(new CommandOption("--plain", "Plain output").hideHelp())
-      .option(
-        "--preflight-check-only",
-        "Only run preflight checks and exit, without starting the deployment"
-      )
-      .option(
-        "--enforce-preflight",
-        "Block execution if preflight checks find errors (advisory mode by default)"
-      )
       .action(async (path, options) => {
         await handleTelemetry(async () => {
           await printStandloneInitialBanner(true, options.profile);
@@ -265,30 +254,6 @@ export async function deployCommand(dir: string, options: unknown) {
 }
 
 async function _deployCommand(dir: string, options: DeployCommandOptions) {
-  const cwd = process.cwd();
-  const projectPath = resolve(cwd, dir);
-
-  log.step("Running preflight checks...");
-  
-  const preflightResult = await runPreflight({
-    cwd: projectPath,
-    envFile: options.envFile,
-    configFile: options.config,
-    projectRef: options.projectRef,
-    checkOnly: options.preflightCheckOnly,
-    enforce: options.enforcePreflight,
-  });
-
-  if (options.preflightCheckOnly) {
-    process.exitCode = preflightResult.exitCode;
-    return;
-  }
-
-  if (preflightResult.shouldBlock) {
-    process.exitCode = preflightResult.exitCode;
-    return;
-  }
-
   if (!options.plain) {
     intro(`Deploying project${options.skipPromotion ? " (without promotion)" : ""}`);
   }
@@ -296,6 +261,9 @@ async function _deployCommand(dir: string, options: DeployCommandOptions) {
   if (!options.skipUpdateCheck) {
     await updateTriggerPackages(dir, { ...options }, true, true);
   }
+
+  const cwd = process.cwd();
+  const projectPath = resolve(cwd, dir);
 
   verifyDirectory(dir, projectPath);
 
