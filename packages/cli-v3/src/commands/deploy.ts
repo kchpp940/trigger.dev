@@ -1,5 +1,6 @@
 import { intro, log, outro } from "@clack/prompts";
 import { getBranch, prepareDeploymentError, tryCatch } from "@trigger.dev/core/v3";
+import { ResolvedConfig } from "@trigger.dev/core/v3/build";
 import {
   InitializeDeploymentRequestBody,
   InitializeDeploymentResponseBody,
@@ -28,7 +29,10 @@ import {
   SkipLoggingError,
   wrapCommandAction,
 } from "../cli/common.js";
-import { loadConfig } from "../config.js";
+import {
+  bootstrapLogin,
+  bootstrapEnvVarsAndConfig,
+} from "../cli/bootstrap.js";
 import { buildImage } from "../deploy/buildImage.js";
 import {
   checkLogsForErrors,
@@ -51,12 +55,10 @@ import { isDirectory } from "../utilities/fileSystem.js";
 import { setGithubActionsOutputAndEnvVars } from "../utilities/githubActions.js";
 import { createGitMeta, isGitHubActions } from "../utilities/gitMeta.js";
 import { printStandloneInitialBanner } from "../utilities/initialBanner.js";
-import { resolveLocalEnvVars } from "../utilities/localEnvVars.js";
 import { logger } from "../utilities/logger.js";
 import { getProjectClient, upsertBranch } from "../utilities/session.js";
 import { getTmpDir } from "../utilities/tempDirectories.js";
 import { spinner } from "../utilities/windows.js";
-import { login } from "./login.js";
 import { archivePreviewBranch } from "./preview.js";
 import { updateTriggerPackages } from "./update.js";
 
@@ -267,43 +269,22 @@ async function _deployCommand(dir: string, options: DeployCommandOptions) {
 
   verifyDirectory(dir, projectPath);
 
-  const authorization = await login({
-    embedded: true,
-    defaultApiUrl: options.apiUrl,
+  const authorization = await bootstrapLogin({
+    apiUrl: options.apiUrl,
     profile: options.profile,
     silent: options.plain,
   });
 
-  if (!authorization.ok) {
-    if (authorization.error === "fetch failed") {
-      throw new Error(
-        `Failed to connect to ${authorization.auth?.apiUrl}. Are you sure it's the correct URL?`
-      );
-    } else {
-      throw new Error(
-        `You must login first. Use the \`login\` CLI command.\n\n${authorization.error}`
-      );
-    }
-  }
-
-  //coerce env from production to prod
   if (options.env === "production") {
     options.env = "prod";
   }
 
-  const envVars = resolveLocalEnvVars(options.envFile);
-
-  if (envVars.TRIGGER_PROJECT_REF) {
-    logger.debug("Using project ref from env", { ref: envVars.TRIGGER_PROJECT_REF });
-  }
-
-  const resolvedConfig = await loadConfig({
+  const { envVars, config: resolvedConfig } = await bootstrapEnvVarsAndConfig({
     cwd: projectPath,
-    overrides: { project: options.projectRef ?? envVars.TRIGGER_PROJECT_REF },
+    envFile: options.envFile,
+    projectRef: options.projectRef,
     configFile: options.config,
   });
-
-  logger.debug("Resolved config", resolvedConfig);
 
   const gitMeta = await createGitMeta(resolvedConfig.workspaceDir);
   logger.debug("gitMeta", gitMeta);
@@ -992,7 +973,7 @@ async function handleNativeBuildServerDeploy({
   gitMeta,
 }: {
   apiClient: CliApiClient;
-  config: Awaited<ReturnType<typeof loadConfig>>;
+  config: ResolvedConfig;
   dashboardUrl: string;
   options: DeployCommandOptions;
   userId?: string;

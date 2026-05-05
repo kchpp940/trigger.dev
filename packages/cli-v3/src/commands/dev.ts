@@ -3,11 +3,12 @@ import { Command, Option as CommandOption } from "commander";
 import { z } from "zod";
 import { CliApiClient } from "../apiClient.js";
 import { CommonCommandOptions, commonOptions, wrapCommandAction } from "../cli/common.js";
-import { watchConfig } from "../config.js";
+import {
+  handleLoginErrorForDev,
+  bootstrapEnvVarsAndWatchConfig,
+} from "../cli/bootstrap.js";
 import { DevSessionInstance, startDevSession } from "../dev/devSession.js";
 import { createLockFile } from "../dev/lock.js";
-import { chalkError } from "../utilities/cliOutput.js";
-import { resolveLocalEnvVars } from "../utilities/localEnvVars.js";
 import { printDevBanner, printStandloneInitialBanner } from "../utilities/initialBanner.js";
 import { logger } from "../utilities/logger.js";
 import {
@@ -175,20 +176,7 @@ export async function devCommand(options: DevCommandOptions) {
   });
 
   if (!authorization.ok) {
-    if (authorization.error === "fetch failed") {
-      logger.log(
-        `${chalkError(
-          "X Error:"
-        )} Connecting to the server failed. Please check your internet connection or contact eric@trigger.dev for help.`
-      );
-    } else {
-      logger.log(
-        `${chalkError("X Error:")} You must login first. Use the \`login\` CLI command.\n\n${
-          authorization.error
-        }`
-      );
-    }
-    process.exitCode = 1;
+    handleLoginErrorForDev(authorization);
     return;
   }
 
@@ -210,7 +198,7 @@ type StartDevOptions = DevCommandOptions & {
 async function startDev(options: StartDevOptions) {
   logger.debug("Starting dev CLI", { options });
 
-  let watcher: Awaited<ReturnType<typeof watchConfig>> | undefined;
+  let watcher: Awaited<ReturnType<typeof bootstrapEnvVarsAndWatchConfig>>["watcher"] | undefined;
 
   try {
     if (options.logLevel) {
@@ -240,32 +228,6 @@ async function startDev(options: StartDevOptions) {
 
     printDevBanner(displayedUpdateMessage);
 
-    const envVars = resolveLocalEnvVars(options.envFile);
-
-    if (envVars.TRIGGER_PROJECT_REF) {
-      logger.debug("Using project ref from env", { ref: envVars.TRIGGER_PROJECT_REF });
-    }
-
-    watcher = await watchConfig({
-      cwd: options.cwd,
-      async onUpdate(config) {
-        logger.debug("Updated config, rerendering", { config });
-
-        if (devInstance) {
-          devInstance.stop();
-        }
-
-        devInstance = await bootDevSession(config);
-      },
-      overrides: {
-        project: options.projectRef ?? envVars.TRIGGER_PROJECT_REF,
-      },
-      configFile: options.config,
-    });
-
-    logger.debug("Initial config", watcher.config);
-
-    // eslint-disable-next-line no-inner-declarations
     async function bootDevSession(configParam: ResolvedConfig) {
       const projectClient = await getProjectClient({
         accessToken: options.login.auth.accessToken,
@@ -290,6 +252,24 @@ async function startDev(options: StartDevOptions) {
         keepTmpFiles: options.keepTmpFiles,
       });
     }
+
+    const { watcher: configWatcher } = await bootstrapEnvVarsAndWatchConfig({
+      cwd: options.cwd,
+      envFile: options.envFile,
+      projectRef: options.projectRef,
+      configFile: options.config,
+      async onConfigUpdate(config) {
+        logger.debug("Updated config, rerendering", { config });
+
+        if (devInstance) {
+          devInstance.stop();
+        }
+
+        devInstance = await bootDevSession(config);
+      },
+    });
+
+    watcher = configWatcher;
 
     devInstance = await bootDevSession(watcher.config);
 

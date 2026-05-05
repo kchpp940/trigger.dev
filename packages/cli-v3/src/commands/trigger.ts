@@ -2,12 +2,14 @@ import { intro, outro } from "@clack/prompts";
 import { Command } from "commander";
 import { z } from "zod";
 import { CommonCommandOptions, handleTelemetry, wrapCommandAction } from "../cli/common.js";
+import {
+  bootstrapLogin,
+  bootstrapEnvVarsAndConfig,
+} from "../cli/bootstrap.js";
 import { printInitialBanner } from "../utilities/initialBanner.js";
 import { logger } from "../utilities/logger.js";
 import { resolve } from "path";
-import { loadConfig } from "../config.js";
 import { getProjectClient } from "../utilities/session.js";
-import { login } from "./login.js";
 import { chalkGrey, chalkLink, cliLink } from "../utilities/cliOutput.js";
 
 const TriggerTaskOptions = CommonCommandOptions.extend({
@@ -60,34 +62,20 @@ export async function triggerTask(taskName: string, options: TriggerTaskOptions)
 
   intro(`Triggering task ${taskName}`);
 
-  const authorization = await login({
-    embedded: true,
-    defaultApiUrl: options.apiUrl,
+  const authorization = await bootstrapLogin({
+    apiUrl: options.apiUrl,
     profile: options.profile,
     silent: true,
   });
 
-  if (!authorization.ok) {
-    if (authorization.error === "fetch failed") {
-      throw new Error(
-        `Failed to connect to ${authorization.auth?.apiUrl}. Are you sure it's the correct URL?`
-      );
-    } else {
-      throw new Error(
-        `You must login first. Use the \`login\` CLI command.\n\n${authorization.error}`
-      );
-    }
-  }
-
   const projectPath = resolve(process.cwd(), ".");
 
-  const resolvedConfig = await loadConfig({
+  const { config: resolvedConfig } = await bootstrapEnvVarsAndConfig({
     cwd: projectPath,
-    overrides: { project: options.projectRef },
+    projectRef: options.projectRef,
     configFile: options.config,
+    skipResolveLocalEnvVars: true,
   });
-
-  logger.debug("Resolved config", resolvedConfig);
 
   const projectClient = await getProjectClient({
     accessToken: authorization.auth.accessToken,
